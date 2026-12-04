@@ -14,6 +14,9 @@ GdiplusLockBitsReadIntoCallerBuffer := 0x5
 BlendFunctionUsingPerPixelAlpha := 0x01FF0000
 UpdateLayeredWindowUsingAlphaChannel := 2
 ShowWindowWithoutActivating := 4
+TopmostWindowInsertAfterHandle := -1
+SetWindowPosKeepSizeWithoutActivating := 0x0011
+OverlayReassertIntervalMilliseconds := 250
 
 CustomCrosshairImage := LoadImageIntoPremultipliedMemoryDeviceContext(MonitorCrosshairDirectory "\" ReadSetting("CustomCrosshairOverlay", "ImageFileName"))
 CustomCrosshairOverlay := BuildCustomCrosshairOverlay()
@@ -42,15 +45,45 @@ ToggleMonitorBuiltInCrosshair() {
 
 ToggleCustomCrosshairOverlay() {
     if DllCall("IsWindowVisible", "Ptr", CustomCrosshairOverlay.Hwnd) {
-        CustomCrosshairOverlay.Hide()
+        HideCustomCrosshairOverlay()
         return
     }
-    MonitorGet(FindAsusMonitorNumber(), &MonitorLeft, &MonitorTop, &MonitorRight, &MonitorBottom)
-    OverlayLeft := MonitorLeft + (MonitorRight - MonitorLeft - CustomCrosshairImage.Width) // 2
-    OverlayTop := MonitorTop + (MonitorBottom - MonitorTop - CustomCrosshairImage.Height) // 2
-    DrawCustomCrosshairOverlayAt(OverlayLeft, OverlayTop)
+    OverlayPosition := CenteredOverlayPositionOnAsusMonitor()
+    DrawCustomCrosshairOverlayAt(OverlayPosition.Left, OverlayPosition.Top)
     DllCall("ShowWindow", "Ptr", CustomCrosshairOverlay.Hwnd, "Int", ShowWindowWithoutActivating)
-    WinSetAlwaysOnTop(true, CustomCrosshairOverlay)
+    KeepCustomCrosshairOverlayCenteredAndAboveFullscreenGames()
+    SetTimer(KeepCustomCrosshairOverlayCenteredAndAboveFullscreenGames, OverlayReassertIntervalMilliseconds)
+}
+
+HideCustomCrosshairOverlay() {
+    SetTimer(KeepCustomCrosshairOverlayCenteredAndAboveFullscreenGames, 0)
+    CustomCrosshairOverlay.Hide()
+}
+
+KeepCustomCrosshairOverlayCenteredAndAboveFullscreenGames() {
+    try {
+        OverlayPosition := CenteredOverlayPositionOnAsusMonitor()
+        if !DllCall("SetWindowPos"
+            , "Ptr", CustomCrosshairOverlay.Hwnd
+            , "Ptr", TopmostWindowInsertAfterHandle
+            , "Int", OverlayPosition.Left
+            , "Int", OverlayPosition.Top
+            , "Int", 0
+            , "Int", 0
+            , "UInt", SetWindowPosKeepSizeWithoutActivating)
+            throw Error("SetWindowPos failed with Windows error " A_LastError)
+    } catch as OverlayError {
+        HideCustomCrosshairOverlay()
+        TrayTip("Crosshair overlay hidden: " OverlayError.Message, "MonitorCrosshair")
+    }
+}
+
+CenteredOverlayPositionOnAsusMonitor() {
+    MonitorGet(FindAsusMonitorNumber(), &MonitorLeft, &MonitorTop, &MonitorRight, &MonitorBottom)
+    return {
+        Left: MonitorLeft + (MonitorRight - MonitorLeft - CustomCrosshairImage.Width) // 2,
+        Top: MonitorTop + (MonitorBottom - MonitorTop - CustomCrosshairImage.Height) // 2
+    }
 }
 
 BuildCustomCrosshairOverlay() {

@@ -57,8 +57,10 @@ combinations.
 `MonitorCrosshair\MonitorCrosshair.ahk` is included by `Spectacle.ahk`. Ctrl+Alt+Shift+X switches
 the ASUS monitor's own crosshair over DDC/CI (VCP code `0xE3`) and remembers the last style
 that was on. Ctrl+Alt+Shift+C shows the image named in `MonitorCrosshairSettings.ini` as a
-click-through overlay centred on the ASUS monitor; it is only visible over borderless or
-windowed games. Hotkeys, the built-in style number and the image are set in that ini file.
+click-through overlay centred on the ASUS monitor. While it is shown, the script puts it back
+on top and re-centres it four times a second. Older fullscreen games (for example id Tech 3
+games such as Wolfenstein: Enemy Territory) make their own window topmost and change the
+display resolution, which would otherwise cover the overlay or move it off-centre. Hotkeys, the built-in style number and the image are set in that ini file.
 
 ## Primary-monitor-only desktops
 
