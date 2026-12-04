@@ -408,13 +408,19 @@ OnWindowDragEnd(hook, event, hwnd, objectId, childId, eventThread, eventTime) {
 }
 
 RestyleAfterDrag(hwnd) {
+    static STALE_SNAP_EDGE_TOLERANCE_PIXELS := 64, EXACT_EDGE_TOLERANCE_PIXELS := 1
     try {
         if !IsManageable(hwnd) || WinGetMinMax(hwnd) != 0
             return
     } catch
         return
     windowWorkArea := WorkArea(hwnd)
-    snappedRect := SnapEdgesToWorkArea(VisibleRect(hwnd), windowWorkArea)
+    isSnappedByWindows := DllCall("IsWindowArranged", "ptr", hwnd, "int")
+    edgeTolerance := isSnappedByWindows ? STALE_SNAP_EDGE_TOLERANCE_PIXELS : EXACT_EDGE_TOLERANCE_PIXELS
+    droppedRect := VisibleRect(hwnd)
+    snappedRect := SnapEdgesToWorkArea(droppedRect, windowWorkArea, edgeTolerance)
+    if isSnappedByWindows && EdgesDifferByMoreThanOnePixel(droppedRect, snappedRect)
+        RefreshSnapWorkAreaOrNotify()
     if !IsTiledRect(snappedRect, windowWorkArea)
         return UntileFrame(hwnd)
     if TiledFrames.Has(hwnd)
@@ -422,12 +428,48 @@ RestyleAfterDrag(hwnd) {
     MoveVisible(hwnd, snappedRect)
 }
 
-SnapEdgesToWorkArea(r, wa) {
-    left := Abs(r.x - wa.x) <= 1 ? wa.x : r.x
-    top := Abs(r.y - wa.y) <= 1 ? wa.y : r.y
-    right := Abs(r.x + r.w - wa.x - wa.w) <= 1 ? wa.x + wa.w : r.x + r.w
-    bottom := Abs(r.y + r.h - wa.y - wa.h) <= 1 ? wa.y + wa.h : r.y + r.h
+SnapEdgesToWorkArea(r, wa, edgeTolerance) {
+    left := Abs(r.x - wa.x) <= edgeTolerance ? wa.x : r.x
+    top := Abs(r.y - wa.y) <= edgeTolerance ? wa.y : r.y
+    right := Abs(r.x + r.w - wa.x - wa.w) <= edgeTolerance ? wa.x + wa.w : r.x + r.w
+    bottom := Abs(r.y + r.h - wa.y - wa.h) <= edgeTolerance ? wa.y + wa.h : r.y + r.h
     return {x: left, y: top, w: right - left, h: bottom - top}
+}
+
+EdgesDifferByMoreThanOnePixel(a, b) {
+    return Abs(a.x - b.x) > 1 || Abs(a.y - b.y) > 1
+        || Abs(a.x + a.w - b.x - b.w) > 1 || Abs(a.y + a.h - b.y - b.h) > 1
+}
+
+global WM_DISPLAYCHANGE := 0x007E
+OnMessage(WM_DISPLAYCHANGE, (*) => SetTimer(RefreshSnapWorkAreaOrNotify, -3000))
+
+RefreshSnapWorkAreaOrNotify() {
+    try RefreshSnapWorkArea()
+    catch as refreshError
+        TrayTip "Could not refresh the taskbar work area: " refreshError.Message, "Spectacle"
+}
+
+RefreshSnapWorkArea() {
+    static NUDGE_PIXELS := 1, SETTLE_MILLISECONDS := 250
+    taskbar := WinExist("ahk_class Shell_TrayWnd")
+    if !taskbar
+        throw Error("taskbar window (Shell_TrayWnd) not found")
+    WinGetPos(&taskbarLeft, &taskbarTop, &taskbarWidth, &taskbarHeight, taskbar)
+    MonitorGet(MonitorAt(taskbarLeft + taskbarWidth // 2, taskbarTop + taskbarHeight // 2), &monitorLeft, &monitorTop, &monitorRight, &monitorBottom)
+    if (taskbarTop + taskbarHeight != monitorBottom || taskbarTop <= monitorTop)
+        throw Error("the taskbar is not docked to the bottom of its monitor")
+    SetWorkAreaAndBroadcast(monitorLeft, monitorTop, monitorRight, taskbarTop - NUDGE_PIXELS)
+    Sleep SETTLE_MILLISECONDS
+    SetWorkAreaAndBroadcast(monitorLeft, monitorTop, monitorRight, taskbarTop)
+}
+
+SetWorkAreaAndBroadcast(left, top, right, bottom) {
+    static SPI_SETWORKAREA := 0x002F, SPIF_SENDCHANGE := 0x2
+    workArea := Buffer(16)
+    NumPut("int", left, "int", top, "int", right, "int", bottom, workArea)
+    if !DllCall("SystemParametersInfo", "uint", SPI_SETWORKAREA, "uint", 0, "ptr", workArea, "uint", SPIF_SENDCHANGE)
+        throw OSError()
 }
 
 global VDA := A_ScriptDir "\VirtualDesktopAccessor\VirtualDesktopAccessor.dll"
